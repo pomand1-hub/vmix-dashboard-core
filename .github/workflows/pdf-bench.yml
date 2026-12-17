@@ -1,0 +1,27 @@
+name: PDF 1.3 measurement
+on:
+  push:
+    branches: [pdf-stage-perf13]
+    paths: ['perf13/**', '.github/workflows/pdf-bench.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pdf:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50057259129
+          name: PDF-Stage-1.3-OBS32-33-Windows-x64
+          path: perf13/released
+      - name: Benchmark the unchanged released 1.3 DLL on OBS 33.0.3
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\Common7\Tools\VsDevCmd.bat" -arch=x64
+          pwsh -NoProfile -File perf13\bench.ps1

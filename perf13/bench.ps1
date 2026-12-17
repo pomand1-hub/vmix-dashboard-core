@@ -160,8 +160,11 @@ check
 $folder = (Get-ChildItem obs33 -Recurse -Filter obs.dll | Select-Object -First 1).DirectoryName
 Copy-Item bench.exe,$plugin,bench.pdf -Destination $folder
 Push-Location $folder
-foreach ($width in 1920,3840) {
+$errorsFound = @()
+foreach ($width in 3840,1920) {
     .\bench.exe $width
-    check
+    Write-Host "BENCH $width exit $LASTEXITCODE"
+    if ($LASTEXITCODE -ne 0) { $errorsFound += $width }
 }
 Pop-Location
+if ($errorsFound.Count) { throw "Failed measurement processes: $errorsFound" }

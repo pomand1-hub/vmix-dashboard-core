@@ -167,7 +167,12 @@ int main(int argc,char **argv)
     obs_scene_release(a);
     for (auto *deck:decks) {obs_source_remove(deck); obs_source_release(deck);}
     while (obs_wait_for_destroy_queue()) {}
-    Sleep(800);
+    for(int i=0;i<100;i++) { app.processEvents(); Sleep(10); }
     report("released");
+    container.close();
+    app.processEvents();
     obs_shutdown();
+    printf("BENCH %d shutdown complete\n",w);
+    fflush(stdout);
+    return 0;
 }

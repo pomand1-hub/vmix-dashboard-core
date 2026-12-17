@@ -205,6 +205,9 @@ int main(int argc,char **argv)
     verify(current()==2,"unchecking preserves last page");
     obs_source_dec_active(sceneA);
     program=nullptr;
+    // The main canvas retains public scenes. Detach them before releasing
+    // our references so their children are released before obs_shutdown.
+    for (auto *scene : {a,b,empty}) obs_source_remove(obs_scene_get_source(scene));
     obs_scene_release(a); obs_scene_release(b); obs_scene_release(empty);
     obs_source_release(other);
     obs_source_release(src);

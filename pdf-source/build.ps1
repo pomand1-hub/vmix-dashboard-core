@@ -37,6 +37,7 @@ obs_source_get_proc_handler
 obs_source_get_ref
 obs_source_get_unversioned_id
 obs_source_removed
+obs_source_remove
 obs_group_from_source
 obs_scene_from_source
 obs_scene_enum_items

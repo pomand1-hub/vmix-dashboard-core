@@ -73,6 +73,8 @@ gs_enable_framebuffer_srgb
 gs_framebuffer_srgb_enabled
 gs_texture_create
 gs_texture_destroy
+gs_texture_map
+gs_texture_unmap
 obs_data_create
 obs_data_get_int
 obs_data_get_string
@@ -168,3 +170,19 @@ mkdir obs33
 tar -xf obs33.zip -C obs33
 check
 testDeck (Get-ChildItem obs33 -Recurse -Filter obs.dll | Select-Object -First 1).DirectoryName
+
+$folder = (Get-ChildItem obs33 -Recurse -Filter obs.dll | Select-Object -First 1).DirectoryName
+cl @flags bench.cpp @libs psapi.lib /link /out:bench.exe
+check
+python deck.py
+check
+Copy-Item bench.exe,bench.pdf -Destination $folder
+Push-Location $folder
+$failures=@()
+foreach ($width in 3840,1920) {
+  .\bench.exe $width
+  Write-Host "BENCH $width exit $LASTEXITCODE"
+  if ($LASTEXITCODE -ne 0) { $failures += $width }
+}
+Pop-Location
+if ($failures.Count) { throw "Failed measurement processes: $failures" }

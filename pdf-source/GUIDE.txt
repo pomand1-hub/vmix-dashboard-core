@@ -1,9 +1,13 @@
-PDF Stage 1.3 | Windows x64 | OBS Studio 32.2.2 / 33.0.3
+PDF Stage 1.4 | Windows x64 | OBS Studio 32.2.2 / 33.0.3
 
 OBS를 완전히 종료하고 압축을 푼 뒤 pdf-stage 폴더를 C:\ProgramData\obs-studio\plugins 에 복사합니다.
 기존 파일은 덮어쓰세요. OBS 33은 pdf-stage\pdf-stage.dll, 32는 pdf-stage\bin\64bit\pdf-stage.dll을 사용합니다.
 폴더를 두 번 중첩하지 마세요. 이전 버전을 Program Files\obs-studio\obs-plugins\64bit에도 별도로 넣었다면
 그곳의 pdf-stage.dll만 OBS 밖의 백업 폴더로 옮기세요. 기존 장면과 PDF 소스는 그대로 사용합니다.
+
+1.4에서는 프로그램과 미리보기 모두에 표시되지 않는 PDF의 문서와 앞뒤 페이지 캐시를 자동으로 정리합니다.
+화면 전환을 위해 마지막 화면과 필요시 첫 장을 보관합니다. 파일은 발표 중에 이동·삭제하지 마세요.
+같은 해상도에서 페이지를 넘길 때 그래픽 텍스처를 재사용합니다. FHD 송출 시 1920×1080을 권장합니다.
 
 소스 목록에서 PDF를 더블클릭 → PDF 파일 아래 ‘소스가 활성화되면 첫 페이지부터 시작’ → 확인.
 체크하면 PDF가 프로그램 화면에서 빠졌다가 다시 활성화될 때 1페이지로 돌아갑니다.
@@ -28,4 +32,4 @@ PDF 소스가 있는 장면 모음에서는 PDF가 없는 카메라 장면에서
 ‘기존 추가’로 같은 PDF 소스를 공유하면 페이지와 체크박스 설정도 공유됩니다.
 미리보기 화면의 PDF를 따로 넘기려면 소스 속성의 페이지 버튼이나 우클릭 → 상호작용을 사용하세요.
 PDF를 변경했다면 속성에서 ‘PDF 다시 읽기’를 누르세요. 화면에 맞추기는 Ctrl+F입니다.
-GPL-2.0-or-later | https://github.com/pomand1-hub/vmix-dashboard-core/tree/pdf-stage-presenter/pdf-source
+GPL-2.0-or-later | https://github.com/pomand1-hub/vmix-dashboard-core/tree/pdf-stage-1-4/pdf-source

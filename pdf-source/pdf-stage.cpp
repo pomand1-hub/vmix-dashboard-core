@@ -3,6 +3,7 @@
 #include <obs-module.h>
 #include <atomic>
 #include <condition_variable>
+#include <chrono>
 #include <memory>
 #include <map>
 #include <mutex>
@@ -19,12 +20,14 @@ struct Deck {
     std::condition_variable cv;
     bool done = false, refresh = false;
     bool restartOnActivate = false;
-    bool waitingForStart = false, inProgram = false, earlyPress = false;
+    std::atomic<bool> waitingForStart{false};
+    bool inProgram = false, earlyPress = false;
+    bool visible = false, parked = false;
     int direction = 1;
     using Frame = std::shared_ptr<deck::Frame>;
     // Guarded by mu. Retain a small sliding window, never the entire document.
     std::map<int,Frame> cache;
-    uint64_t revision = 0, fileVersion = 0;
+    uint64_t revision = 0, fileVersion = 0, uploadedVersion = 0;
     std::string path, error;
     unsigned width = 1920;
     int page = 1, count = 0, shown = 0;
@@ -51,10 +54,21 @@ struct Deck {
 
     void request() {
         ++revision;
+        parked = false;
         auto hit = cache.find(page);
         pending = hit == cache.end() ? nullptr : hit->second;
         if (pending) refresh = true;
         error.clear();
+        cv.notify_one();
+    }
+    void visibility(bool show) {
+        std::lock_guard lock(mu);
+        visible = show;
+        if (show && !path.empty()) {
+            // Reopen and prepare neighbours without uploading the same image again.
+            parked = false;
+            ++revision;
+        }
         cv.notify_one();
     }
 
@@ -98,6 +112,7 @@ struct Deck {
     void deactivate() {
         std::lock_guard lock(mu);
         inProgram = earlyPress = false;
+        cv.notify_one();
     }
     void change(Action action, int number = 1, bool presenterKey = false) {
         std::lock_guard lock(mu);
@@ -146,8 +161,26 @@ struct Deck {
         deck::PdfDocument doc{nullptr};
         for (;;) {
             std::unique_lock lock(mu);
-            cv.wait(lock, [&] { return done || processed != revision; });
+            auto work = [&] { return done || processed != revision; };
+            if (!work() && !visible && !inProgram && !parked && opened) {
+                // Keep only the current GPU texture and an optional restart
+                // image. Closing the WinRT document here releases its caches.
+                if (!cv.wait_for(lock,std::chrono::milliseconds(650),
+                        [&] { return work() || visible || inProgram; })) {
+                    for (auto it=cache.begin(); it!=cache.end();) {
+                        if (restartOnActivate && page!=1 && it->first==1) ++it;
+                        else it=cache.erase(it);
+                    }
+                    parked = true;
+                    opened = 0;
+                    lock.unlock();
+                    doc = nullptr;
+                    continue;
+                }
+            }
+            cv.wait(lock, [&] { return work() || (!visible && !inProgram && !parked && opened); });
             if (done) return;
+            if (processed == revision) continue;
             processed = revision;
             auto file = path;
             auto ver = fileVersion;
@@ -173,13 +206,15 @@ struct Deck {
                     refresh = true;
                     continue;
                 }
-                bool active = inProgram;
+                bool active = inProgram || visible;
                 // Previous page is normally already cached. Preload the
                 // other neighbor only when this deck is in program.
-                int targets[] = {p, p+direction, restartOnActivate ? 1 : 0, active ? p-direction : 0};
+                int targets[] = {p, active ? p+direction : 0, restartOnActivate ? 1 : 0, active ? p-direction : 0};
                 for (int target : targets) {
                     if (done || processed != revision) break;
                     if (target<1 || target>total || cache.count(target)) continue;
+                    if (target==p && shown==p && uploadedVersion==ver &&
+                        outputWidth.load()==w && !waitingForStart && error.empty()) continue;
                     lock.unlock();
                     Frame frame;
                     try {
@@ -229,33 +264,42 @@ struct Deck {
         refresh = false;
         auto frame = std::move(pending);
         auto rev = revision;
+        auto ver = fileVersion;
         int num = page;
         lock.unlock();
         if (frame) {
-            gs_texture_t *next = nullptr;
-            if (!frame->pixels.empty()) {
-                const uint8_t *data = frame->pixels.data();
-                obs_enter_graphics();
-                next = gs_texture_create(frame->width, frame->height, GS_BGRA, 1, &data, 0);
-                obs_leave_graphics();
+            const auto w=frame->width, h=frame->height;
+            bool empty = frame->pixels.empty();
+            bool reuse = !empty && texture && outputWidth.load()==w;
+            obs_enter_graphics();
+            auto *dest = reuse ? texture : empty ? nullptr :
+                gs_texture_create(w,h,GS_BGRA,1,nullptr,GS_DYNAMIC);
+            uint8_t *dst=nullptr;
+            uint32_t stride=0;
+            bool ok = empty || (dest && gs_texture_map(dest,&dst,&stride));
+            if (ok && !empty) {
+                const uint8_t *src=frame->pixels.data();
+                if (stride==4*w) std::memcpy(dst,src,4ull*w*h);
+                else for (unsigned y=0; y<h; ++y)
+                    std::memcpy(dst+size_t(y)*stride,src+4ull*w*y,4ull*w);
+                gs_texture_unmap(dest);
             }
             lock.lock();
-            if (rev == revision) {
-                if (next || frame->pixels.empty()) {
-                    std::swap(texture, next);
-                    outputWidth = width;
-                    shown = texture ? num : 0;
-                    waitingForStart = false;
-                } else {
-                    error = "그래픽 메모리 부족: 해상도를 낮춰 보세요.";
-                }
+            if (ok && (reuse || rev==revision)) {
+                if (!reuse) std::swap(texture,dest);
+                outputWidth = empty ? width : w;
+                shown = texture ? num : 0;
+                uploadedVersion = ver;
+                if (rev==revision) waitingForStart = false;
+                // A tap that arrived during the upload could have targeted
+                // the old displayed page. Requeue it if it was not cached.
+                if (rev!=revision && !pending && page!=shown) request();
+            } else if (!ok && rev==revision) {
+                error = "그래픽 메모리 부족: 해상도를 낮춰 보세요.";
             }
             lock.unlock();
-            if (next) {
-                obs_enter_graphics();
-                gs_texture_destroy(next);
-                obs_leave_graphics();
-            }
+            if (!reuse && dest) gs_texture_destroy(dest);
+            obs_leave_graphics();
         }
         obs_source_update_properties(source);
     }
@@ -352,6 +396,8 @@ bool obs_module_load(void)
         obs_data_set_default_bool(s, "restart_on_activate", false);
     };
     info.deactivate = [](void *d) { get(d)->deactivate(); };
+    info.show = [](void *d) { get(d)->visibility(true); };
+    info.hide = [](void *d) { get(d)->visibility(false); };
     info.activate = [](void *d) { get(d)->activate(); };
     info.update = [](void *d, obs_data_t *s) { get(d)->configure(s, false); };
     info.save = [](void *d, obs_data_t *s) {
@@ -366,8 +412,8 @@ bool obs_module_load(void)
     };
     obs_register_source(&info);
     presenter::start();
-    blog(LOG_INFO, "[pdf-stage] PDF presentation source 1.3.0 loaded (presenter fast path)");
+    blog(LOG_INFO, "[pdf-stage] PDF presentation source 1.4.0 loaded (idle cache release)");
     return true;
 }
 
-void obs_module_unload(void) { presenter::stop(); }
+void obs_module_unload(void) { presenter::stop(); winrt::clear_factory_cache(); }

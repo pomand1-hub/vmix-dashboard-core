@@ -18,11 +18,55 @@ check
 $inc = (Get-ChildItem sdk -Recurse -Filter obs-module.h | Select-Object -First 1).DirectoryName
 $bin = (Get-ChildItem obs -Recurse -Filter obs.dll | Select-Object -First 1).DirectoryName
 @('#pragma once','#define OBS_RELEASE_CANDIDATE 0','#define OBS_BETA 0') | Set-Content "$inc\obsconfig.h" -Encoding ascii
-$exports = dumpbin /nologo /exports "$bin\obs.dll"
-check
-@("LIBRARY obs.dll","EXPORTS") + @($exports | ForEach-Object {
-  if ($_ -match '^\s+\d+\s+[\da-fA-F]+\s+[\da-fA-F]+\s+([a-zA-Z_]\w*)\s*$') { "    " + $Matches[1] }
-}) | Set-Content obs.def -Encoding ascii
+@'
+LIBRARY obs.dll
+EXPORTS
+blog
+gs_draw_sprite
+gs_effect_get_param_by_name
+gs_effect_set_texture_srgb
+gs_enable_framebuffer_srgb
+gs_framebuffer_srgb_enabled
+gs_texture_create
+gs_texture_destroy
+obs_data_create
+obs_data_get_int
+obs_data_get_string
+obs_data_release
+obs_data_set_default_int
+obs_data_set_int
+obs_data_set_string
+obs_enter_graphics
+obs_get_version
+obs_hotkey_register_source
+obs_hotkey_unregister
+obs_init_module
+obs_leave_graphics
+obs_open_module
+obs_properties_add_button2
+obs_properties_add_int
+obs_properties_add_list
+obs_properties_add_path
+obs_properties_add_text
+obs_properties_create
+obs_properties_destroy
+obs_properties_get
+obs_property_button_clicked
+obs_property_description
+obs_property_list_add_int
+obs_register_source_s
+obs_shutdown
+obs_source_create
+obs_source_get_display_name
+obs_source_get_settings
+obs_source_properties
+obs_source_release
+obs_source_save
+obs_source_send_mouse_click
+obs_source_update_properties
+obs_startup
+obs_wait_for_destroy_queue
+'@ | Set-Content obs.def -Encoding ascii
 lib /nologo /machine:x64 /def:obs.def /out:obs.lib
 check
 $flags = @('/nologo','/O2','/std:c++20','/EHsc','/utf-8','/permissive-','/MD','/Zc:__cplusplus',"/I$inc")

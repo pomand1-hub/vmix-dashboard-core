@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#include <objbase.h>
 #include <filesystem>
 #include <chrono>
 #include <functional>
@@ -25,7 +26,7 @@ inline void convert(const std::string& file, int engine, const Temp& tmp, const 
         throw Failure{"로컬 PPT 또는 PPTX 파일 경로를 확인하세요."};
     char *location = obs_module_file("PptStageConvert.exe");
     if (!location) throw Failure{"변환기가 없습니다. data 폴더도 함께 설치하세요."};
-    std::wstring exe(winrt::to_hstring(location).c_str());
+    std::wstring exe = fs::absolute(fs::path(winrt::to_hstring(location).c_str())).wstring();
     bfree(location);
     std::wstring args = L"\"" + exe + L"\" \"" + input + L"\" \"" + (tmp.dir/L"slides.pdf").wstring() + L"\" " + std::to_wstring(engine);
     STARTUPINFOW si{sizeof(si)};

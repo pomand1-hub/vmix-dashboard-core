@@ -272,7 +272,8 @@ int main(int argc,char **argv)
     obs_shutdown();
     std::thread test([&] {
         try {
-            winrt::init_apartment();
+            wchar_t enginePath[MAX_PATH]{}; GetFullPathNameW(L"pdf-stage-engine.dll",MAX_PATH,enginePath,nullptr);
+            verify(deck::engine.init(enginePath),"standalone renderer");
             {
                 auto doc = deck::open(path);
                 for (int p = 1; p <= 3; p++) {
@@ -282,7 +283,7 @@ int main(int argc,char **argv)
                     verify(f.pixels[3] == (p == 2 ? 0 : 255), "orientation and transparent padding");
                 }
             }
-            winrt::uninit_apartment();
+            deck::engine.stop();
         } catch (...) { verify(false, "rendering"); }
     });
     test.join();

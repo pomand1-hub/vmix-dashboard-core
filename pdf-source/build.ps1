@@ -22,6 +22,7 @@ $bin = (Get-ChildItem obs -Recurse -Filter obs.dll | Select-Object -First 1).Dir
 LIBRARY obs.dll
 EXPORTS
 bfree
+obs_find_module_file
 config_get_string
 obs_data_array_release
 obs_data_create_from_json
@@ -143,7 +144,17 @@ mkdir qt
 tar -xf qt.zip -C qt
 check
 $qt = (Get-ChildItem qt -Recurse -Filter Qt6Widgets.lib | Select-Object -First 1).Directory.Parent.FullName
-$flags = @('/nologo','/O2','/std:c++20','/EHsc','/utf-8','/permissive-','/MD','/Zc:__cplusplus','/DQT_NO_KEYWORDS','/DQT_NO_DEBUG',"/I$inc","/I$api","/I$qt\include","/I$qt\include\QtCore","/I$qt\include\QtGui","/I$qt\include\QtWidgets")
+curl.exe -fLsS --retry 2 -o pdfium.tgz https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8206/pdfium-win-x64.tgz
+check
+if ((Get-FileHash pdfium.tgz).Hash -ne '6b24b1d1247e2471ef90042546ec8500bffc3d6948b03c367bc148e87dd45489') { throw 'Wrong renderer hash' }
+mkdir pdfium
+tar -xf pdfium.tgz -C pdfium
+check
+$headers=(Get-ChildItem pdfium -Recurse -Filter fpdfview.h | Select-Object -First 1).DirectoryName
+Copy-Item (Get-ChildItem pdfium -Recurse -Filter pdfium.dll | Select-Object -First 1).FullName pdf-stage-engine.dll
+Copy-Item pdf-stage-engine.dll package\pdf-stage\data
+Copy-Item -Recurse pdfium\licenses package\pdf-stage\data
+$flags = @("/I$headers",'/nologo','/O2','/std:c++20','/EHsc','/utf-8','/permissive-','/MD','/Zc:__cplusplus','/DQT_NO_KEYWORDS','/DQT_NO_DEBUG',"/I$inc","/I$api","/I$qt\include","/I$qt\include\QtCore","/I$qt\include\QtGui","/I$qt\include\QtWidgets")
 $libs = @('obs.lib','front.lib','windowsapp.lib',"$qt\lib\Qt6Core.lib","$qt\lib\Qt6Widgets.lib","$qt\lib\Qt6Gui.lib")
 cl @flags /LD pdf-stage.cpp @libs /link /out:pdf-stage.dll
 check
@@ -156,7 +167,7 @@ Get-FileHash package\pdf-stage\pdf-stage.dll
 python sample.py
 check
 function testDeck($folder) {
-  Copy-Item check.exe,pdf-stage.dll,test.pdf -Destination $folder
+  Copy-Item check.exe,pdf-stage.dll,pdf-stage-engine.dll,test.pdf -Destination $folder
   Push-Location $folder
   .\check.exe
   check
@@ -172,7 +183,7 @@ check
 testDeck (Get-ChildItem obs33 -Recurse -Filter obs.dll | Select-Object -First 1).DirectoryName
 
 $folder = (Get-ChildItem obs33 -Recurse -Filter obs.dll | Select-Object -First 1).DirectoryName
-cl @flags bench.cpp @libs psapi.lib /link /out:bench.exe
+cl @flags bench.cpp @libs psapi.lib ole32.lib /link /out:bench.exe
 check
 python deck.py
 check

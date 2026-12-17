@@ -164,7 +164,7 @@ struct Deck {
             auto work = [&] { return done || processed != revision; };
             if (!work() && !visible && !inProgram && !parked && opened) {
                 // Keep only the current GPU texture and an optional restart
-                // image. Closing the WinRT document here releases its caches.
+                // image. Closing the mapped document here releases its caches.
                 if (!cv.wait_for(lock,std::chrono::milliseconds(650),
                         [&] { return work() || visible || inProgram; })) {
                     for (auto it=cache.begin(); it!=cache.end();) {
@@ -194,7 +194,7 @@ struct Deck {
                     if (!file.empty()) doc = deck::open(file);
                     opened = ver;
                 }
-                int total = doc ? static_cast<int>(doc.PageCount()) : 0;
+                int total = doc ? static_cast<int>(doc->count) : 0;
                 lock.lock();
                 if (done) return;
                 if (processed != revision) continue;
@@ -248,12 +248,10 @@ struct Deck {
 
     void run() noexcept {
         try {
-            winrt::init_apartment(winrt::apartment_type::multi_threaded);
             loop();
-            winrt::uninit_apartment();
         } catch (...) {
             std::lock_guard lock(mu);
-            error = "Windows PDF 엔진을 시작할 수 없습니다.";
+            error = "PDF 엔진을 시작할 수 없습니다.";
             refresh = true;
         }
     }
@@ -378,6 +376,20 @@ const char *obs_module_description(void) { return "Local PDF slides and page con
 const char *obs_module_author(void) { return "PDF Stage"; }
 bool obs_module_load(void)
 {
+    char *path = obs_module_file("pdf-stage-engine.dll");
+    if (!path) {
+        blog(LOG_ERROR,"[pdf-stage] data/pdf-stage-engine.dll not found");
+        return false;
+    }
+    bool ready=false;
+    try {
+        std::wstring w=deck::wide(path);
+        wchar_t absolute[32768];
+        DWORD n=GetFullPathNameW(w.c_str(),32768,absolute,nullptr);
+        if (n && n<32768) ready=deck::engine.init(absolute);
+    } catch (...) {}
+    bfree(path);
+    if (!ready) { blog(LOG_ERROR,"[pdf-stage] engine unavailable"); return false; }
     obs_source_info info{};
     info.id = "pdf_stage_source";
     info.type = OBS_SOURCE_TYPE_INPUT;
@@ -416,4 +428,4 @@ bool obs_module_load(void)
     return true;
 }
 
-void obs_module_unload(void) { presenter::stop(); winrt::clear_factory_cache(); }
+void obs_module_unload(void) { presenter::stop(); deck::engine.stop(); }

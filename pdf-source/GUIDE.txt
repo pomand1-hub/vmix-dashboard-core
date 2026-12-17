@@ -1,7 +1,7 @@
 PDF Stage 1.4 | Windows x64 | OBS Studio 32.2.2 / 33.0.3
 
 OBS를 완전히 종료하고 압축을 푼 뒤 pdf-stage 폴더를 C:\ProgramData\obs-studio\plugins 에 복사합니다.
-기존 파일은 덮어쓰세요. OBS 33은 pdf-stage\pdf-stage.dll, 32는 pdf-stage\bin\64bit\pdf-stage.dll을 사용합니다.
+기존 파일은 덮어쓰세요. data 폴더의 pdf-stage-engine.dll도 반드시 함께 복사합니다. OBS 33은 pdf-stage\pdf-stage.dll, 32는 pdf-stage\bin\64bit\pdf-stage.dll을 사용합니다.
 폴더를 두 번 중첩하지 마세요. 이전 버전을 Program Files\obs-studio\obs-plugins\64bit에도 별도로 넣었다면
 그곳의 pdf-stage.dll만 OBS 밖의 백업 폴더로 옮기세요. 기존 장면과 PDF 소스는 그대로 사용합니다.
 
@@ -33,3 +33,6 @@ PDF 소스가 있는 장면 모음에서는 PDF가 없는 카메라 장면에서
 미리보기 화면의 PDF를 따로 넘기려면 소스 속성의 페이지 버튼이나 우클릭 → 상호작용을 사용하세요.
 PDF를 변경했다면 속성에서 ‘PDF 다시 읽기’를 누르세요. 화면에 맞추기는 Ctrl+F입니다.
 GPL-2.0-or-later | https://github.com/pomand1-hub/vmix-dashboard-core/tree/pdf-stage-1-4/pdf-source
+
+PDFium chromium/8206 (Windows x64, no V8) | https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium/8206
+See data/licenses for third-party licenses.

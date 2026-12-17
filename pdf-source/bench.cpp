@@ -24,6 +24,7 @@ static void verify(bool ok, const char *message) {
 }
 #include <chrono>
 #include <psapi.h>
+#include <objbase.h>
 #include <vector>
 // Record module names and offsets for an invalid-parameter exception
 // in the benchmark process, even during Qt/COM shutdown.
@@ -203,11 +204,11 @@ static int measure(int argc,char **argv)
 int main(int argc,char **argv) {
     AddVectoredExceptionHandler(1,traceInvalidParameter);
     // A real desktop OBS host initializes COM before starting Qt.
-    winrt::init_apartment(winrt::apartment_type::single_threaded);
+    auto result=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
     int status=measure(argc,argv);
     puts("BENCH Qt shutdown complete");
     fflush(stdout);
-    winrt::uninit_apartment();
+    if (SUCCEEDED(result)) CoUninitialize();
     puts("BENCH COM shutdown complete");
     fflush(stdout);
     return status;

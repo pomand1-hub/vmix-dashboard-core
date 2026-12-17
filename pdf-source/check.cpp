@@ -87,7 +87,10 @@ int main(int argc,char **argv)
     obs_source_send_mouse_click(src, &e, MOUSE_LEFT, false, 1);
     verify(current() == 3, "interact next");
     obs_properties_destroy(props);
-    auto *other = obs_source_create("pdf_stage_source","slides B",settings,nullptr);
+    auto *independent = obs_data_create();
+    obs_data_set_string(independent,"path",path);
+    auto *other = obs_source_create("pdf_stage_source","slides B",independent,nullptr);
+    obs_data_release(independent);
     verify(other!=nullptr,"second source");
     for(int i=0; i<200; ++i) {
         auto *pr=obs_source_properties(other);
@@ -116,9 +119,11 @@ int main(int argc,char **argv)
         app.processEvents();
         Sleep(90);
         app.processEvents();
+        std::printf("pages A=%lld B=%lld\n",(long long)current(),(long long)second());
         verify(scenes.currentRow()==6,"scene list selection unchanged");
     };
     program=a;
+    verify(current()==3 && second()==1,"independent A and B initial pages");
     tap(Qt::Key_PageDown);
     verify(current()==3 && second()==1,"last page stays; B untouched");
     tap(Qt::Key_PageUp);

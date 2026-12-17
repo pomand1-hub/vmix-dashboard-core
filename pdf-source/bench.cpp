@@ -25,6 +25,23 @@ static void verify(bool ok, const char *message) {
 #include <chrono>
 #include <psapi.h>
 #include <vector>
+// Record module names and offsets for an invalid-parameter exception
+// in the benchmark process, even during Qt/COM shutdown.
+static LONG WINAPI traceInvalidParameter(EXCEPTION_POINTERS *ep) {
+    if(ep->ExceptionRecord->ExceptionCode != 0xc000000d) return EXCEPTION_CONTINUE_SEARCH;
+    void *frames[40]{};
+    USHORT n=CaptureStackBackTrace(0,40,frames,nullptr);
+    for(int i=0;i<n;i++) {
+        HMODULE mod{};
+        if(!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            reinterpret_cast<LPCSTR>(frames[i]),&mod)) continue;
+        char info[MAX_PATH]{};
+        GetModuleFileNameA(mod,info,MAX_PATH);
+        auto *stem=strrchr(info,'\\');
+        fprintf(stderr,"TRACE %s + %llx\n",stem?stem+1:info,(uintptr_t)frames[i]-(uintptr_t)mod);
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
 using Steady=std::chrono::steady_clock;
 static double ms(Steady::time_point t) { return std::chrono::duration<double,std::milli>(Steady::now()-t).count(); }
 static double mem() {
@@ -54,7 +71,7 @@ static void stats(int w,const char *name,std::vector<double> v) {
            (v[(v.size()-1)/2]+v[v.size()/2])/2,v[(size_t)ceil(.95*v.size())-1],v.back());
 }
 
-int main(int argc,char **argv)
+static int measure(int argc,char **argv)
 {
     QApplication app(argc,argv);
     QWidget container;
@@ -182,4 +199,16 @@ int main(int argc,char **argv)
     printf("BENCH %d shutdown complete\n",w);
     fflush(stdout);
     return 0;
+}
+int main(int argc,char **argv) {
+    AddVectoredExceptionHandler(1,traceInvalidParameter);
+    // A real desktop OBS host initializes COM before starting Qt.
+    winrt::init_apartment(winrt::apartment_type::single_threaded);
+    int status=measure(argc,argv);
+    puts("BENCH Qt shutdown complete");
+    fflush(stdout);
+    winrt::uninit_apartment();
+    puts("BENCH COM shutdown complete");
+    fflush(stdout);
+    return status;
 }

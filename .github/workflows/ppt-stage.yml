@@ -1,0 +1,25 @@
+name: PPT Stage Windows
+on:
+  push:
+    branches: [ppt-stage-windows]
+    paths: ['ppt-source/**', '.github/workflows/ppt-stage.yml']
+permissions:
+  contents: read
+jobs:
+  ppt:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and test with official OBS 32.2.2 and 33.0.3 binaries
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\Common7\Tools\VsDevCmd.bat" -arch=x64
+          pwsh -NoProfile -File ppt-source\build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PPT-Stage-OBS32-33-Windows-x64
+          path: ppt-source/package/
+          if-no-files-found: error

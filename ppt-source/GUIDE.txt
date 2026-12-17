@@ -1,0 +1,25 @@
+PPT Stage 1.0 | OBS Studio 32.2.2 / 33.0.3 | Windows x64
+
+1. 설치
+OBS 종료 → 압축 풀기 → ppt-stage 폴더 전체를 C:\ProgramData\obs-studio\plugins 에 복사합니다.
+OBS 33은 ppt-stage\ppt-stage.dll, OBS 32는 ppt-stage\bin\64bit\ppt-stage.dll을 사용합니다.
+두 DLL은 동일합니다. data\PptStageConvert.exe도 필요하므로 폴더째 복사하세요.
+기존 PDF 플러그인은 그대로 두세요. 삭제할 때는 OBS 종료 후 ppt-stage 폴더만 옮기면 됩니다.
+
+2. 발표 준비
+Windows 데스크톱 Microsoft PowerPoint 또는 LibreOffice Impress가 필요합니다. 웹 버전은 사용할 수 없습니다.
+소스 목록 → + → PPT 프레젠테이션 → 새로 만들기 → PPT 파일 → 파일 선택 → 변환 완료 후 확인.
+화면에 맞추기: 소스를 선택하고 Ctrl+F. 16:9가 아니면 비율을 유지하고 남은 공간은 투명하게 남깁니다.
+자동 모드는 PowerPoint가 등록되어 있으면 우선 사용합니다. 실패 시 설치된 다른 변환기를 직접 선택하세요.
+로컬 PPT/PPTX를 열 때 PC의 임시 폴더에 PDF를 만들어 정지 슬라이드로 표시합니다. 직접 PDF로 저장할 필요는 없습니다.
+애니메이션·동영상·오디오·전환 효과는 재생하지 않습니다. 숨김 슬라이드나 글꼴 등은 변환기에 따라 달라질 수 있습니다.
+암호나 보안 정책으로 제한된 파일은 열리지 않을 수 있습니다. 원본 수정 후에는 속성에서 PPT 다시 읽기를 누르세요.
+파일 변경·변환 중에는 직전 화면이 유지될 수 있으므로 송출 전에 내용을 확인하세요.
+
+3. 프리젠터
+설정 → 단축키 → PPT 검색 → PPT: 이전 슬라이드 / PPT: 다음 슬라이드 입력칸 각각에서 프리젠터 버튼을 누르고 적용.
+기본값은 송출 중인 소스만 단축키에 반응합니다. 녹화나 방송을 시작할 필요는 없습니다.
+스튜디오 모드 미리보기만 제어할 때는 속성에서 '송출 중인 소스만 단축키로 제어'를 끄고 전용 키를 지정하세요.
+같은 키에 연결된 활성 소스가 여러 개면 함께 바뀝니다. 기존 PDF 소스와 키가 겹치지 않게 설정하세요.
+소스 속성에서 이전·다음·첫·마지막·번호 이동, 소스 우클릭 → 상호작용에서 화면 좌우 클릭도 가능합니다.
+GPL-2.0-or-later | https://github.com/pomand1-hub/vmix-dashboard-core/tree/ppt-stage-windows/ppt-source

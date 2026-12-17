@@ -59,6 +59,8 @@ int main(int argc,char **argv)
     }
     verify(ready, "PDF opened by plugin worker");
     auto props = obs_source_properties(src);
+    auto *restart = obs_properties_get(props,"restart_on_activate");
+    verify(restart && obs_property_get_type(restart)==OBS_PROPERTY_BOOL,"restart checkbox in PDF properties");
     auto current = [&] {
         obs_source_save(src);
         auto s = obs_source_get_settings(src);
@@ -140,6 +142,65 @@ int main(int argc,char **argv)
     program=empty;
     tap(Qt::Key_PageUp);
     verify(current()==3 && second()==1,"camera scene ignores presenter");
+    program=nullptr;
+    obs_video_info video{};
+    video.graphics_module = "libobs-d3d11.dll";
+    video.fps_num = 30; video.fps_den = 1;
+    video.base_width = video.output_width = 640;
+    video.base_height = video.output_height = 360;
+    video.output_format = VIDEO_FORMAT_RGBA;
+    video.colorspace = VIDEO_CS_DEFAULT;
+    video.range = VIDEO_RANGE_DEFAULT;
+    verify(obs_reset_video(&video) == OBS_VIDEO_SUCCESS,"OBS video loop started");
+    auto frames = [] {
+        auto before = obs_get_total_frames();
+        for (int i=0; i<400 && obs_get_total_frames()-before<5; ++i) Sleep(10);
+        verify(obs_get_total_frames()-before>=5,"OBS video ticks");
+    };
+    auto option = [&](bool enabled) {
+        auto *config = obs_data_create();
+        obs_data_set_bool(config,"restart_on_activate",enabled);
+        obs_source_update(src,config);
+        obs_data_release(config);
+        frames();
+    };
+    auto *sceneA=obs_scene_get_source(a);
+    obs_source_inc_active(sceneA);
+    frames();
+    verify(current()==3,"existing deck resumes by default");
+    option(true);
+    verify(current()==3,"enabling during presentation does not rewind");
+    obs_source_dec_active(sceneA);
+    frames();
+    obs_source_inc_showing(sceneA);
+    frames();
+    verify(current()==3,"preview alone keeps position");
+    obs_source_inc_active(sceneA);
+    frames();
+    verify(current()==1,"program activation rewinds to page one");
+    auto *liveProps=obs_source_properties(src);
+    auto *liveStatus=obs_properties_get(liveProps,"status");
+    verify(std::string(obs_property_description(liveStatus)).find("1  /  3")!=std::string::npos,
+           "page one uploaded to display texture");
+    obs_properties_destroy(liveProps);
+    obs_source_dec_showing(sceneA);
+    program=a;
+    tap(Qt::Key_PageDown);
+    frames();
+    verify(current()==2,"presenter advances while active");
+    obs_source_dec_active(sceneA);
+    frames();
+    obs_source_inc_active(sceneA);
+    frames();
+    verify(current()==1,"second activation also rewinds");
+    option(false);
+    tap(Qt::Key_PageDown);
+    obs_source_dec_active(sceneA);
+    frames();
+    obs_source_inc_active(sceneA);
+    frames();
+    verify(current()==2,"unchecking preserves last page");
+    obs_source_dec_active(sceneA);
     program=nullptr;
     obs_scene_release(a); obs_scene_release(b); obs_scene_release(empty);
     obs_source_release(other);

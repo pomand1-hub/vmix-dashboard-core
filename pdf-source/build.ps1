@@ -52,6 +52,15 @@ proc_handler_call
 obs_source_active
 obs_properties_add_bool
 obs_data_get_bool
+obs_data_set_bool
+obs_reset_video
+obs_get_total_frames
+obs_source_update
+obs_source_inc_active
+obs_source_dec_active
+obs_source_inc_showing
+obs_source_dec_showing
+obs_property_get_type
 obs_data_set_default_bool
 obs_enum_input_types2
 blog

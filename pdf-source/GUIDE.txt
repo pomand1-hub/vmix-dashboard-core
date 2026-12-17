@@ -1,9 +1,14 @@
-PDF Stage 1.1 | Windows x64 | OBS Studio 32.2.2 / 33.0.3
+PDF Stage 1.2 | Windows x64 | OBS Studio 32.2.2 / 33.0.3
 
 OBS를 완전히 종료하고 압축을 푼 뒤 pdf-stage 폴더를 C:\ProgramData\obs-studio\plugins 에 복사합니다.
 기존 파일은 덮어쓰세요. OBS 33은 pdf-stage\pdf-stage.dll, 32는 pdf-stage\bin\64bit\pdf-stage.dll을 사용합니다.
 폴더를 두 번 중첩하지 마세요. 이전 버전을 Program Files\obs-studio\obs-plugins\64bit에도 별도로 넣었다면
 그곳의 pdf-stage.dll만 OBS 밖의 백업 폴더로 옮기세요. 기존 장면과 PDF 소스는 그대로 사용합니다.
+
+소스 목록에서 PDF를 더블클릭 → PDF 파일 아래 ‘소스가 활성화되면 첫 페이지부터 시작’ → 확인.
+체크하면 PDF가 프로그램 화면에서 빠졌다가 다시 활성화될 때 1페이지로 돌아갑니다.
+체크하지 않으면 마지막 페이지를 유지합니다(기본값). 각각의 PDF 소스별로 설정합니다.
+스튜디오 모드에서 미리보기만 선택하면 초기화되지 않습니다. 같은 소스가 계속 활성 상태라면 장면 이름이 바뀌어도 초기화되지 않습니다.
 
 Page Up = 이전 페이지 / Page Down = 다음 페이지. 모든 PDF에 공통으로 적용됩니다.
 설정 → 단축키 → PDF 검색 → “PDF: 이전 페이지 (프로그램)”과 “PDF: 다음 페이지 (프로그램)”에서 변경합니다.
@@ -16,7 +21,7 @@ PDF 소스가 있는 장면 모음에서는 PDF가 없는 카메라 장면에서
 스튜디오 모드에서는 오른쪽 프로그램 장면이 대상입니다. 왼쪽 미리보기만 바꾸면 이전 프로그램이 계속 대상입니다.
 보이는 PDF가 여러 개라면 소스 목록에서 가장 위에 있는 PDF 하나를 제어합니다. 숨긴 소스는 건너뜁니다.
 발표자마다 소스 목록 → + → PDF 프레젠테이션 → 새로 만들기로 별도 소스를 만드세요.
-‘기존 추가’로 같은 PDF 소스를 공유하면 페이지도 공유됩니다. 이전에 보던 페이지에서 이어집니다.
+‘기존 추가’로 같은 PDF 소스를 공유하면 페이지와 체크박스 설정도 공유됩니다.
 미리보기 화면의 PDF를 따로 넘기려면 소스 속성의 페이지 버튼이나 우클릭 → 상호작용을 사용하세요.
 PDF를 변경했다면 속성에서 ‘PDF 다시 읽기’를 누르세요. 화면에 맞추기는 Ctrl+F입니다.
 GPL-2.0-or-later | https://github.com/pomand1-hub/vmix-dashboard-core/tree/pdf-stage-presenter/pdf-source

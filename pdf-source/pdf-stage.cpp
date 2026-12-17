@@ -17,11 +17,13 @@ struct Deck {
     std::mutex mu;
     std::condition_variable cv;
     bool done = false, refresh = false;
+    bool restartOnActivate = false;
+    bool waitingForStart = false;
     uint64_t revision = 0, fileVersion = 0;
     std::string path, error;
     unsigned width = 1920;
     int page = 1, count = 0, shown = 0;
-    std::unique_ptr<deck::Frame> pending;
+    std::shared_ptr<deck::Frame> pending, firstFrame;
     gs_texture_t *texture = nullptr;
     std::atomic<unsigned> outputWidth{1920};
     std::thread worker;
@@ -55,7 +57,11 @@ struct Deck {
         auto resolution = obs_data_get_int(settings, "width");
         unsigned w = resolution == 3840 ? 3840 : (resolution == 1280 ? 1280 : 1920);
         std::lock_guard lock(mu);
-        if (!initial && file == path && w == width) return;
+        const bool restart = obs_data_get_bool(settings, "restart_on_activate");
+        const bool preload = restart && !restartOnActivate;
+        restartOnActivate = restart;
+        if (!restart || file != path || w != width) firstFrame.reset();
+        if (!initial && file == path && w == width && !preload) return;
         if (initial || path != file) {
             path = file;
             count = 0;
@@ -66,10 +72,26 @@ struct Deck {
         width = w;
         request();
     }
+
+    // Called by OBS on entry into the main view, before this frame's video_tick.
+    // Activation may precede the initial page count, so do not use change().
+    void activate() {
+        std::lock_guard lock(mu);
+        if (!restartOnActivate || path.empty()) return;
+        if (page == 1 && shown == 1 && error.empty()) return;
+        page = 1;
+        request();
+        waitingForStart = true;
+        if (firstFrame) {
+            pending = firstFrame;
+            refresh = true;
+        }
+    }
     void change(Action action, int number = 1) {
         std::lock_guard lock(mu);
         if (path.empty()) return;
         if (action == Action::Reload) {
+            firstFrame.reset();
             ++fileVersion;
         } else {
             if (!count) return;
@@ -94,7 +116,7 @@ struct Deck {
     void loop() {
         uint64_t processed = 0, opened = 0;
         deck::PdfDocument doc{nullptr};
-        std::unique_ptr<deck::Frame> ahead;
+        std::shared_ptr<deck::Frame> ahead;
         int aheadPage = 0;
         while (true) {
             std::unique_lock lock(mu);
@@ -105,6 +127,8 @@ struct Deck {
             auto ver = fileVersion;
             int p = page;
             auto w = width;
+            auto cached = firstFrame;
+            bool preload = restartOnActivate && !cached;
             lock.unlock();
             try {
                 if (ver != opened) {
@@ -115,22 +139,33 @@ struct Deck {
                 }
                 int total = doc ? static_cast<int>(doc.PageCount()) : 0;
                 p = std::clamp(p, 1, std::max(1, total));
-                std::unique_ptr<deck::Frame> frame;
-                if (ahead && aheadPage == p && ahead->width == w) frame = std::move(ahead);
-                else if (total) frame = std::make_unique<deck::Frame>(deck::render(doc, p, w));
-                else frame = std::make_unique<deck::Frame>();
+                std::shared_ptr<deck::Frame> frame;
+                if (p == 1 && cached) frame = cached;
+                else if (ahead && aheadPage == p && ahead->width == w) frame = std::move(ahead);
+                else if (total) frame = std::make_shared<deck::Frame>(deck::render(doc, p, w));
+                else frame = std::make_shared<deck::Frame>();
                 ahead.reset();
                 lock.lock();
                 if (done) break;
                 if (processed != revision) continue;
-                pending = std::move(frame);
+                if (restartOnActivate && p == 1 && total) firstFrame = frame;
+                if (!(cached && p == 1 && (pending == cached || (shown == 1 && !waitingForStart)))) {
+                    pending = std::move(frame);
+                    refresh = true;
+                }
                 page = p;
                 count = total;
-                refresh = true;
                 lock.unlock();
+                if (preload && p > 1) {
+                    try {
+                        auto first = std::make_shared<deck::Frame>(deck::render(doc,1,w));
+                        std::lock_guard guard(mu);
+                        if (processed == revision && restartOnActivate) firstFrame = std::move(first);
+                    } catch (...) { /* retry on activation */ }
+                }
                 if (p < total) {
                     try {
-                        ahead = std::make_unique<deck::Frame>(deck::render(doc, p+1, w));
+                        ahead = std::make_shared<deck::Frame>(deck::render(doc, p+1, w));
                         aheadPage = p+1;
                     } catch (...) { ahead.reset(); }
                 }
@@ -178,6 +213,7 @@ struct Deck {
                     std::swap(texture, next);
                     outputWidth = width;
                     shown = texture ? num : 0;
+                    waitingForStart = false;
                 } else {
                     error = "그래픽 메모리 부족: 해상도를 낮춰 보세요.";
                 }
@@ -193,7 +229,7 @@ struct Deck {
     }
 
     void draw(gs_effect_t *effect) {
-        if (!texture || !effect) return;
+        if (!texture || !effect || waitingForStart) return;
         bool prev = gs_framebuffer_srgb_enabled();
         gs_enable_framebuffer_srgb(true);
         gs_effect_set_texture_srgb(gs_effect_get_param_by_name(effect, "image"), texture);
@@ -219,6 +255,7 @@ obs_properties_t *properties(void *d)
 {
     auto props = obs_properties_create();
     obs_properties_add_path(props, "path", "PDF 파일", OBS_PATH_FILE, "PDF (*.pdf)", nullptr);
+    obs_properties_add_bool(props, "restart_on_activate", "소스가 활성화되면 첫 페이지부터 시작");
     std::string status = "PDF 파일을 선택하세요.";
     int count = 0;
     if (d) {
@@ -280,7 +317,9 @@ bool obs_module_load(void)
         obs_data_set_default_int(s, "width", 1920);
         obs_data_set_default_int(s, "destination", 1);
         obs_data_set_default_int(s, "resume", 1);
+        obs_data_set_default_bool(s, "restart_on_activate", false);
     };
+    info.activate = [](void *d) { get(d)->activate(); };
     info.update = [](void *d, obs_data_t *s) { get(d)->configure(s, false); };
     info.save = [](void *d, obs_data_t *s) {
         std::lock_guard lock(get(d)->mu);
@@ -294,7 +333,7 @@ bool obs_module_load(void)
     };
     obs_register_source(&info);
     presenter::start();
-    blog(LOG_INFO, "[pdf-stage] PDF presentation source 1.1.0 loaded (program hotkeys)");
+    blog(LOG_INFO, "[pdf-stage] PDF presentation source 1.2.0 loaded (restart on activation)");
     return true;
 }
 

@@ -125,6 +125,7 @@ EXPORTS
 obs_frontend_get_current_scene
 obs_frontend_get_main_window
 obs_frontend_get_profile_config
+obs_frontend_get_user_config
 obs_frontend_add_event_callback
 obs_frontend_remove_event_callback
 '@ | Set-Content front.def -Encoding ascii

@@ -114,13 +114,16 @@ int main(int argc,char **argv)
     auto *a=obs_scene_create("A"), *b=obs_scene_create("B"), *empty=obs_scene_create("camera");
     obs_scene_add(a,src);
     obs_scene_add(b,other);
-    auto tap=[&](int key) {
+    auto edge=[&](int key, QWidget *target) {
         QKeyEvent down(QEvent::KeyPress,key,Qt::NoModifier);
         QKeyEvent held(QEvent::KeyPress,key,Qt::NoModifier,QString(),true);
         QKeyEvent up(QEvent::KeyRelease,key,Qt::NoModifier);
-        QApplication::sendEvent(&scenes,&down);
-        QApplication::sendEvent(&scenes,&held);
-        QApplication::sendEvent(&scenes,&up);
+        QApplication::sendEvent(target,&down);
+        QApplication::sendEvent(target,&held);
+        QApplication::sendEvent(target,&up);
+    };
+    auto tap=[&](int key) {
+        edge(key,&scenes);
         app.processEvents();
         Sleep(90);
         app.processEvents();
@@ -196,6 +199,44 @@ int main(int argc,char **argv)
     obs_source_inc_active(sceneA);
     frames();
     verify(current()==1,"second activation also rewinds");
+    auto display = [&](int number) {
+        auto start=GetTickCount64();
+        for (;;) {
+            auto *pr=obs_source_properties(src);
+            std::string label=obs_property_description(obs_properties_get(pr,"status"));
+            obs_properties_destroy(pr);
+            if(label.find(std::to_string(number)+"  /  3")!=std::string::npos) break;
+            if(GetTickCount64()-start>3000) return false;
+            Sleep(2);
+        }
+        std::printf("Display page %d in %llu ms\n",number,GetTickCount64()-start);
+        return true;
+    };
+    edge(Qt::Key_PageDown,&scenes);
+    edge(Qt::Key_PageDown,&scenes);
+    verify(current()==3 && display(3),"two separate taps without waiting reach page 3");
+    edge(Qt::Key_PageUp,&container);
+    edge(Qt::Key_PageUp,&container);
+    verify(current()==1 && display(1),"main window reverse taps reach page 1");
+    int errors=0;
+    for (int i=0; i<20; ++i) {
+        for (int k : {Qt::Key_PageDown, Qt::Key_PageUp}) {
+            edge(k,&scenes);
+            if(current()!=(k==Qt::Key_PageDown?2:1)) ++errors;
+        }
+    }
+    app.processEvents();
+    verify(!errors && current()==1 && second()==1 && scenes.currentRow()==6,"40 press/release pairs with held repeats, no dropped or duplicate steps");
+    edge(Qt::Key_PageDown,&scenes);
+    verify(current()==2 && display(2),"cached next page shown after burst");
+    obs_source_dec_active(sceneA);
+    frames();
+    obs_source_inc_active(sceneA);
+    edge(Qt::Key_PageDown,&scenes);
+    frames();
+    verify(current()==2 && display(2),"tap at activation survives first-page reset");
+    edge(Qt::Key_PageUp,&scenes);
+    verify(current()==1 && display(1),"return after activation");
     option(false);
     tap(Qt::Key_PageDown);
     obs_source_dec_active(sceneA);

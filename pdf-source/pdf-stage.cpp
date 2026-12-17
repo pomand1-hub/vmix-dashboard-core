@@ -4,6 +4,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <memory>
+#include <map>
 #include <mutex>
 #include <thread>
 
@@ -18,12 +19,16 @@ struct Deck {
     std::condition_variable cv;
     bool done = false, refresh = false;
     bool restartOnActivate = false;
-    bool waitingForStart = false;
+    bool waitingForStart = false, inProgram = false, earlyPress = false;
+    int direction = 1;
+    using Frame = std::shared_ptr<deck::Frame>;
+    // Guarded by mu. Retain a small sliding window, never the entire document.
+    std::map<int,Frame> cache;
     uint64_t revision = 0, fileVersion = 0;
     std::string path, error;
     unsigned width = 1920;
     int page = 1, count = 0, shown = 0;
-    std::shared_ptr<deck::Frame> pending, firstFrame;
+    Frame pending;
     gs_texture_t *texture = nullptr;
     std::atomic<unsigned> outputWidth{1920};
     std::thread worker;
@@ -46,7 +51,9 @@ struct Deck {
 
     void request() {
         ++revision;
-        pending.reset();
+        auto hit = cache.find(page);
+        pending = hit == cache.end() ? nullptr : hit->second;
+        if (pending) refresh = true;
         error.clear();
         cv.notify_one();
     }
@@ -60,10 +67,12 @@ struct Deck {
         const bool restart = obs_data_get_bool(settings, "restart_on_activate");
         const bool preload = restart && !restartOnActivate;
         restartOnActivate = restart;
-        if (!restart || file != path || w != width) firstFrame.reset();
+        if (file != path || w != width) cache.clear();
+        if (!restart && page > 2) cache.erase(1);
         if (!initial && file == path && w == width && !preload) return;
         if (initial || path != file) {
             path = file;
+            direction = 1;
             count = 0;
             shown = 0;
             ++fileVersion;
@@ -77,97 +86,120 @@ struct Deck {
     // Activation may precede the initial page count, so do not use change().
     void activate() {
         std::lock_guard lock(mu);
+        inProgram = true;
+        if (earlyPress) { earlyPress = false; return; }
         if (!restartOnActivate || path.empty()) return;
         if (page == 1 && shown == 1 && error.empty()) return;
         page = 1;
-        request();
+        direction = 1;
         waitingForStart = true;
-        if (firstFrame) {
-            pending = firstFrame;
-            refresh = true;
-        }
+        request();
     }
-    void change(Action action, int number = 1) {
+    void deactivate() {
+        std::lock_guard lock(mu);
+        inProgram = earlyPress = false;
+    }
+    void change(Action action, int number = 1, bool presenterKey = false) {
         std::lock_guard lock(mu);
         if (path.empty()) return;
         if (action == Action::Reload) {
-            firstFrame.reset();
+            cache.clear();
             ++fileVersion;
         } else {
-            if (!count) return;
-            int n = page;
+            // Main-view references change before OBS delivers activate on the
+            // next video tick. Don't overwrite a presenter tap in that window.
+            bool reset = presenterKey && restartOnActivate && !inProgram &&
+                         !earlyPress && obs_source_active(source);
+            if (reset) {
+                earlyPress = true;
+                waitingForStart = true;
+            }
+            int n = reset ? 1 : page;
             switch (action) {
             case Action::First: n = 1; break;
-            case Action::Last: n = count; break;
+            case Action::Last: n = count ? count : 1000000; break;
             case Action::Prev: --n; break;
             case Action::Next: ++n; break;
             case Action::Jump: n = number; break;
             default: return;
             }
-            n = std::clamp(n, 1, count);
-            if (n == page && error.empty()) return;
+            n = std::clamp(n, 1, count ? count : 1000000);
+            if (!reset && n == page && error.empty()) return;
+            direction = reset || n > page ? 1 : -1;
             page = n;
         }
         request();
     }
 
-    // All WinRT calls and PDF decoding stay on this worker. Only publish
-    // the newest request; keep the last frame on air until it is ready.
+    void trim() {
+        for (auto it=cache.begin(); it!=cache.end();) {
+            const int index = it->first;
+            if ((index == 1 && restartOnActivate) || std::abs(index-page) <= 1) ++it;
+            else it = cache.erase(it);
+        }
+    }
+
+    // A cache hit is published by request() on the key edge. The worker
+    // never has to finish another speculative render before displaying it.
     void loop() {
         uint64_t processed = 0, opened = 0;
         deck::PdfDocument doc{nullptr};
-        std::shared_ptr<deck::Frame> ahead;
-        int aheadPage = 0;
-        while (true) {
+        for (;;) {
             std::unique_lock lock(mu);
             cv.wait(lock, [&] { return done || processed != revision; });
-            if (done) break;
+            if (done) return;
             processed = revision;
             auto file = path;
             auto ver = fileVersion;
-            int p = page;
             auto w = width;
-            auto cached = firstFrame;
-            bool preload = restartOnActivate && !cached;
+            int p = page;
+            trim();
             lock.unlock();
             try {
                 if (ver != opened) {
                     doc = nullptr;
-                    ahead.reset();
                     if (!file.empty()) doc = deck::open(file);
                     opened = ver;
                 }
                 int total = doc ? static_cast<int>(doc.PageCount()) : 0;
-                p = std::clamp(p, 1, std::max(1, total));
-                std::shared_ptr<deck::Frame> frame;
-                if (p == 1 && cached) frame = cached;
-                else if (ahead && aheadPage == p && ahead->width == w) frame = std::move(ahead);
-                else if (total) frame = std::make_shared<deck::Frame>(deck::render(doc, p, w));
-                else frame = std::make_shared<deck::Frame>();
-                ahead.reset();
                 lock.lock();
-                if (done) break;
+                if (done) return;
                 if (processed != revision) continue;
-                if (restartOnActivate && p == 1 && total) firstFrame = frame;
-                if (!(cached && p == 1 && (pending == cached || (shown == 1 && !waitingForStart)))) {
-                    pending = std::move(frame);
-                    refresh = true;
-                }
+                p = std::clamp(p,1,std::max(1,total));
                 page = p;
                 count = total;
-                lock.unlock();
-                if (preload && p > 1) {
-                    try {
-                        auto first = std::make_shared<deck::Frame>(deck::render(doc,1,w));
-                        std::lock_guard guard(mu);
-                        if (processed == revision && restartOnActivate) firstFrame = std::move(first);
-                    } catch (...) { /* retry on activation */ }
+                if (!total) {
+                    pending = std::make_shared<deck::Frame>();
+                    refresh = true;
+                    continue;
                 }
-                if (p < total) {
+                bool active = inProgram;
+                // Previous page is normally already cached. Preload the
+                // other neighbor only when this deck is in program.
+                int targets[] = {p, p+direction, restartOnActivate ? 1 : 0, active ? p-direction : 0};
+                for (int target : targets) {
+                    if (done || processed != revision) break;
+                    if (target<1 || target>total || cache.count(target)) continue;
+                    lock.unlock();
+                    Frame frame;
                     try {
-                        ahead = std::make_shared<deck::Frame>(deck::render(doc, p+1, w));
-                        aheadPage = p+1;
-                    } catch (...) { ahead.reset(); }
+                        frame = std::make_shared<deck::Frame>(deck::render(doc,target,w));
+                    } catch (...) {
+                        if (target==p) throw;
+                        lock.lock();
+                        continue;
+                    }
+                    lock.lock();
+                    if (done) return;
+                    if (ver!=fileVersion || w!=width) break;
+                    // If this prefetch became the requested page, use it
+                    // immediately instead of discarding and decoding again.
+                    if (target==page || std::abs(target-page)==1 || (target==1 && restartOnActivate))
+                        cache[target] = frame;
+                    if (target==page) {
+                        pending = std::move(frame);
+                        refresh = true;
+                    }
                 }
             } catch (...) {
                 if (!lock.owns_lock()) lock.lock();
@@ -288,10 +320,10 @@ void *create(obs_data_t *s, obs_source_t *source)
         auto deck = std::make_unique<Deck>(source);
         deck->configure(s, true);
         auto *proc = obs_source_get_proc_handler(source);
-        proc_handler_add(proc,"void pdf_prev()",[](void *d,calldata_t *) { get(d)->change(Action::Prev); },deck.get());
-        proc_handler_add(proc,"void pdf_next()",[](void *d,calldata_t *) { get(d)->change(Action::Next); },deck.get());
-        proc_handler_add(proc,"void pdf_first()",[](void *d,calldata_t *) { get(d)->change(Action::First); },deck.get());
-        proc_handler_add(proc,"void pdf_last()",[](void *d,calldata_t *) { get(d)->change(Action::Last); },deck.get());
+        proc_handler_add(proc,"void pdf_prev()",[](void *d,calldata_t *) { get(d)->change(Action::Prev,1,true); },deck.get());
+        proc_handler_add(proc,"void pdf_next()",[](void *d,calldata_t *) { get(d)->change(Action::Next,1,true); },deck.get());
+        proc_handler_add(proc,"void pdf_first()",[](void *d,calldata_t *) { get(d)->change(Action::First,1,true); },deck.get());
+        proc_handler_add(proc,"void pdf_last()",[](void *d,calldata_t *) { get(d)->change(Action::Last,1,true); },deck.get());
         return deck.release();
     } catch (...) { blog(LOG_ERROR, "[pdf-stage] Cannot create PDF worker"); return nullptr; }
 }
@@ -319,6 +351,7 @@ bool obs_module_load(void)
         obs_data_set_default_int(s, "resume", 1);
         obs_data_set_default_bool(s, "restart_on_activate", false);
     };
+    info.deactivate = [](void *d) { get(d)->deactivate(); };
     info.activate = [](void *d) { get(d)->activate(); };
     info.update = [](void *d, obs_data_t *s) { get(d)->configure(s, false); };
     info.save = [](void *d, obs_data_t *s) {
@@ -333,7 +366,7 @@ bool obs_module_load(void)
     };
     obs_register_source(&info);
     presenter::start();
-    blog(LOG_INFO, "[pdf-stage] PDF presentation source 1.2.0 loaded (restart on activation)");
+    blog(LOG_INFO, "[pdf-stage] PDF presentation source 1.3.0 loaded (presenter fast path)");
     return true;
 }
 

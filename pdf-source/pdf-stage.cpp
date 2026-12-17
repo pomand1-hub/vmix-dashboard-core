@@ -7,13 +7,13 @@
 #include <mutex>
 #include <thread>
 
+#include "presenter.hpp"
 OBS_DECLARE_MODULE()
 
 namespace {
 enum class Action { Prev, Next, First, Last, Reload, Jump };
 struct Deck {
     obs_source_t *source;
-    obs_hotkey_id keys[4]{OBS_INVALID_HOTKEY_ID, OBS_INVALID_HOTKEY_ID, OBS_INVALID_HOTKEY_ID, OBS_INVALID_HOTKEY_ID};
     std::mutex mu;
     std::condition_variable cv;
     bool done = false, refresh = false;
@@ -26,9 +26,9 @@ struct Deck {
     std::atomic<unsigned> outputWidth{1920};
     std::thread worker;
 
-    explicit Deck(obs_source_t *s) : source(s), worker([this] { run(); }) {}
+    explicit Deck(obs_source_t *s) : source(s), worker([this] { run(); }) { ++presenter::decks; }
     ~Deck() {
-        for (auto id : keys) if (id != OBS_INVALID_HOTKEY_ID) obs_hotkey_unregister(id);
+        --presenter::decks;
         {
             std::lock_guard lock(mu);
             done = true;
@@ -203,10 +203,6 @@ struct Deck {
 };
 
 Deck *get(void *d) { return static_cast<Deck *>(d); }
-template<Action A> void key(void *d, obs_hotkey_id, obs_hotkey_t *, bool pressed)
-{
-    if (pressed && d) get(d)->change(A);
-}
 template<Action A> bool button(obs_properties_t *, obs_property_t *, void *d)
 {
     if (!d) return false;
@@ -245,7 +241,7 @@ obs_properties_t *properties(void *d)
     obs_property_list_add_int(list, "1920 × 1080", 1920);
     obs_property_list_add_int(list, "3840 × 2160", 3840);
     obs_properties_add_button2(props, "reload", "PDF 다시 읽기", button<Action::Reload>, nullptr);
-    obs_properties_add_text(props, "help", "설정 → 단축키에서 페이지 이동 키를 지정할 수 있습니다. 상호작용 창에서는 왼쪽·오른쪽을 클릭하세요.", OBS_TEXT_INFO);
+    obs_properties_add_text(props, "help", "프리젠터: 프로그램 화면에 보이는 맨 위 PDF만 제어합니다. 기본 키는 Page Up / Page Down입니다.", OBS_TEXT_INFO);
     return props;
 }
 
@@ -254,17 +250,18 @@ void *create(obs_data_t *s, obs_source_t *source)
     try {
         auto deck = std::make_unique<Deck>(source);
         deck->configure(s, true);
-        deck->keys[0] = obs_hotkey_register_source(source,"pdf_stage.prev","PDF: 이전 페이지",key<Action::Prev>,deck.get());
-        deck->keys[1] = obs_hotkey_register_source(source,"pdf_stage.next","PDF: 다음 페이지",key<Action::Next>,deck.get());
-        deck->keys[2] = obs_hotkey_register_source(source,"pdf_stage.first","PDF: 첫 페이지",key<Action::First>,deck.get());
-        deck->keys[3] = obs_hotkey_register_source(source,"pdf_stage.last","PDF: 마지막 페이지",key<Action::Last>,deck.get());
+        auto *proc = obs_source_get_proc_handler(source);
+        proc_handler_add(proc,"void pdf_prev()",[](void *d,calldata_t *) { get(d)->change(Action::Prev); },deck.get());
+        proc_handler_add(proc,"void pdf_next()",[](void *d,calldata_t *) { get(d)->change(Action::Next); },deck.get());
+        proc_handler_add(proc,"void pdf_first()",[](void *d,calldata_t *) { get(d)->change(Action::First); },deck.get());
+        proc_handler_add(proc,"void pdf_last()",[](void *d,calldata_t *) { get(d)->change(Action::Last); },deck.get());
         return deck.release();
     } catch (...) { blog(LOG_ERROR, "[pdf-stage] Cannot create PDF worker"); return nullptr; }
 }
 } // namespace
 
 const char *obs_module_name(void) { return "PDF 프레젠테이션"; }
-const char *obs_module_description(void) { return "Local PDF slides and page controls for OBS 33 on Windows."; }
+const char *obs_module_description(void) { return "Local PDF slides and page controls for OBS on Windows."; }
 const char *obs_module_author(void) { return "PDF Stage"; }
 bool obs_module_load(void)
 {
@@ -296,6 +293,9 @@ bool obs_module_load(void)
             get(d)->change(e->x < int(get(d)->outputWidth/2) ? Action::Prev : Action::Next);
     };
     obs_register_source(&info);
-    blog(LOG_INFO, "[pdf-stage] PDF presentation source 1.0.0 loaded");
+    presenter::start();
+    blog(LOG_INFO, "[pdf-stage] PDF presentation source 1.1.0 loaded (program hotkeys)");
     return true;
 }
+
+void obs_module_unload(void) { presenter::stop(); }

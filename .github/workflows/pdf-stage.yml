@@ -1,7 +1,7 @@
-name: PDF Stage Windows 33
+name: PDF Stage Presenter
 on:
   push:
-    branches: [pdf-stage-obs33]
+    branches: [pdf-stage-presenter]
     paths: ['pdf-source/**', '.github/workflows/pdf-stage.yml']
 permissions:
   contents: read
@@ -13,13 +13,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build and test with official OBS 33.0.3 binaries
+      - name: Build and test with official OBS 32.2.2 and 33.0.3 binaries
         shell: cmd
         run: |
           for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\Common7\Tools\VsDevCmd.bat" -arch=x64
           pwsh -NoProfile -File pdf-source\build.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: PDF-Stage-OBS33-Windows-x64
+          name: PDF-Stage-1.1-OBS32-33-Windows-x64
           path: pdf-source/package/
           if-no-files-found: error

@@ -36,6 +36,9 @@ int main(int argc,char **argv)
     char path[MAX_PATH]{};
     GetFullPathNameA("test.pdf", MAX_PATH, path, nullptr);
     if (!obs_startup("en-US", nullptr, nullptr)) return 1;
+    // libobs can only drain deferred destruction with both media loops running.
+    obs_audio_info audio{48000, SPEAKERS_STEREO};
+    verify(obs_reset_audio(&audio),"audio engine available for clean shutdown");
     verify(obs_get_version() >= LIBOBS_API_VER, "libobs 32.2.2 or 33.0.3");
     obs_frontend_set_callbacks_internal(new TestUI);
     obs_module_t *m = nullptr;
@@ -206,7 +209,7 @@ int main(int argc,char **argv)
     obs_source_release(other);
     obs_source_release(src);
     obs_data_release(settings);
-    obs_wait_for_destroy_queue();
+    while (obs_wait_for_destroy_queue()) {}
     obs_shutdown();
     std::thread test([&] {
         try {

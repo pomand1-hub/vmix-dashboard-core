@@ -54,6 +54,7 @@ obs_properties_add_bool
 obs_data_get_bool
 obs_data_set_bool
 obs_reset_video
+obs_reset_audio
 obs_get_total_frames
 obs_source_update
 obs_source_inc_active
